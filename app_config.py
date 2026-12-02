@@ -137,7 +137,7 @@ API_PARAMS = {
     "iss.meta": "off",
     "iss.only": "securities,marketdata,marketdata_yields",
     "securities.columns": (
-        "SECID,ISIN,SHORTNAME,FACEVALUE,MATDATE,"
+        "SECID,ISIN,SHORTNAME,FACEVALUE,MATDATE,NEXTCOUPON,"
         "COUPONPERCENT,COUPONPERIOD,COUPONVALUE,BONDTYPE,BONDSUBTYPE,"
         "COUPON_DETAILS,OFFERDATE"
     ),
@@ -205,12 +205,22 @@ PRICE_DROP_COEF = 1.0   # ставка растёт → падение цены 
 # ==========================================
 # Реинвестировать купонные выплаты в течение периода владения
 # в покупку дополнительных облигаций той же серии по текущей цене.
-# Даты купонов восстанавливаются из COUPONPERIOD и MATDATE
-# (эндпоинта истории купонов в MOEX ISS нет, поэтому даты — аппроксимация).
+# Даты и суммы купонных выплат берутся из точного графика
+# MOEX ISS /bondization.json (если доступен), иначе — фолбэк
+# с шагом COUPONPERIOD от ближайшего NEXTCOUPON.
 REINVEST_COUPONS = True
 
 # ==========================================
-# 13. ЛОГИРОВАНИЕ
+# 13. КЭШ ГРАФИКА КУПОНОВ (/bondization)
+# ==========================================
+# ТTL кэша графика купонов в днях. График меняется редко,
+# но при оферте/перевыпуске может обновиться — не кэшируем навсегда.
+BONDIZATION_CACHE_TTL_DAYS = 7
+# Папка кэша рядом с проектом (или рядом с exe в собранном виде).
+BONDIZATION_CACHE_DIR = 'cache/bondization'
+
+# ==========================================
+# 14. ЛОГИРОВАНИЕ
 # ==========================================
 # Уровень логирования для консоли: DEBUG, INFO, WARNING, ERROR
 CONSOLE_LOG_LEVEL = 'INFO'

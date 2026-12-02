@@ -48,6 +48,7 @@ RESULT_COLUMNS: tuple[ResultColumn, ...] = (
     ResultColumn('Чист. доход с реинв. (₽)', 130, decimals=2, numeric=True),
     ResultColumn('Доход. за период с реинв. (%)', 160, decimals=2, numeric=True),
     ResultColumn('Годовая доход. с реинв. (%)', 160, decimals=2, numeric=True),
+    ResultColumn('Источник купонов', 100),
 )
 
 COLUMN_KEYS: tuple[str, ...] = tuple(col.key for col in RESULT_COLUMNS)

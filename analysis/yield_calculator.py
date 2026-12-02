@@ -3,9 +3,15 @@
 и реинвестирования купонов.
 """
 
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any
+
 import pandas as pd
 
 import app_config as config
+from analysis import coupon_schedule as cs
 from analysis.taxes import calculate_tax
 from logger import get_logger
 
@@ -108,6 +114,9 @@ def calculate_maturity_scenario(
     coupon_period_days: float | None = None,
     buy_date=None,
     mat_date=None,
+    secid: str | None = None,
+    session=None,
+    bond: dict | None = None,
 ) -> dict:
     """
     Расчёт доходности при погашении облигации внутри периода владения.
@@ -116,9 +125,9 @@ def calculate_maturity_scenario(
 
     Если ``reinvest_coupons=True``, промежуточные купоны реинвестируются в
     покупку дополнительных облигаций той же серии по цене
-    ``current_price_pct``. Даты купонов восстанавливаются из
-    ``COUPONPERIOD`` и ``MATDATE`` (обратным отсчётом от даты погашения),
-    так как в MOEX ISS нет отдельной истории купонных выплат.
+    ``current_price_pct``. Даты и суммы купонов берутся из точного графика
+    MOEX ISS /bondization.json (если доступен), иначе — фолбэк от
+    NEXTCOUPON + COUPONPERIOD.
 
     Args:
         facevalue: Номинал облигации.
@@ -132,6 +141,8 @@ def calculate_maturity_scenario(
         coupon_period_days: Купонный период в днях (COUPONPERIOD).
         buy_date: Дата покупки.
         mat_date: Дата погашения.
+        secid: Тикер облигации (для загрузки точного графика купонов).
+        session: Сессия requests для запроса к Мосбирже.
 
     Returns:
         Словарь с результатами расчёта.
@@ -162,13 +173,14 @@ def calculate_maturity_scenario(
         current_price_pct=current_price_pct,
         buy_date=buy_date,
         end_date=mat_date,
-        mat_date=mat_date,
-        coupon_period_days=coupon_period_days,
+        bond=bond,
         is_ofz=is_ofz,
         duration_days=0.0,
         rate_change_pct=0.0,
         sale_mode=False,
         status_label='Погашение',
+        secid=secid,
+        session=session,
     )
 
 
@@ -185,6 +197,9 @@ def calculate_sale_scenario(
     coupon_period_days: float | None = None,
     buy_date=None,
     mat_date=None,
+    secid: str | None = None,
+    session=None,
+    bond: dict | None = None,
 ) -> dict:
     """
     Расчёт доходности при продаже облигации на бирже.
@@ -193,6 +208,8 @@ def calculate_sale_scenario(
 
     Если ``reinvest_coupons=True``, промежуточные купоны реинвестируются в
     покупку дополнительных облигаций той же серии по цене ``current_price_pct``.
+    Даты и суммы купонов берутся из точного графика MOEX ISS /bondization.json
+    (если доступен), иначе — фолбэк от NEXTCOUPON + COUPONPERIOD.
 
     Args:
         facevalue: Номинал облигации.
@@ -206,7 +223,9 @@ def calculate_sale_scenario(
         reinvest_coupons: Реинвестировать купоны в дополнительные облигации.
         coupon_period_days: Купонный период в днях (COUPONPERIOD).
         buy_date: Дата покупки.
-        mat_date: Дата погашения (нужна для восстановления дат купонов).
+        mat_date: Дата погашения (для восстановления дат купонов).
+        secid: Тикер облигации (для загрузки точного графика купонов).
+        session: Сессия requests для запроса к Мосбирже.
 
     Returns:
         Словарь с результатами расчёта.
@@ -244,13 +263,14 @@ def calculate_sale_scenario(
         current_price_pct=current_price_pct,
         buy_date=buy_date,
         end_date=end_date,
-        mat_date=mat_date,
-        coupon_period_days=coupon_period_days,
+        bond=bond,
         is_ofz=is_ofz,
         duration_days=duration_days,
         rate_change_pct=rate_change_pct,
         sale_mode=True,
         status_label='Продажа',
+        secid=secid,
+        session=session,
     )
 
 
@@ -333,44 +353,76 @@ def process_coupon(
     return coupon_pct
 
 
-def _coupon_dates_in_period(mat_date, coupon_period_days, buy_date, end_date):
+def _coupon_events_in_period(
+    secid: str | None,
+    bond: dict,
+    buy_date,
+    end_date,
+    session=None,
+) -> tuple[list, str]:
     """
-    Даты купонных выплат внутри интервала (buy_date, end_date].
+    Купонные события внутри интервала (buy_date; end_date].
 
-    Восстанавливаются обратным отсчётом от даты погашения (MATDATE) с шагом
-    COUPONPERIOD. Эндпоинта истории купонов в MOEX ISS нет, поэтому это
-    аппроксимация: считается, что купоны выплачиваются строго каждые
-    COUPONPERIOD дней, последняя выплата — в MATDATE.
+    Сначала пробуем точный график из MOEX ISS /bondization.json. Если
+    недоступен — фолбэк от NEXTCOUPON + COUPONPERIOD (ближайшая фактическая
+    дата выплаты, а не отсчёт назад от MATDATE, который systématically
+    ошибается на нерегулярном последнем периоде).
 
     Args:
-        mat_date: Дата погашения.
-        coupon_period_days: Купонный период в днях.
+        secid: Тикер облигации.
+        bond: Строка данных облигации (для фолбэка: NEXTCOUPON,
+            COUPONPERIOD, COUPONVALUE, FACEVALUE).
         buy_date: Дата покупки.
-        end_date: Конец периода владения (дата продажи или погашения).
+        end_date: Конец периода владения.
+        session: Сессия requests.
 
     Returns:
-        Список pd.Timestamp с датами купонов, отсортированных по возрастанию.
+        Кортеж (список событий Coupon, источник: 'точно' | 'приближённо').
     """
-    if (
-        mat_date is None
-        or pd.isna(mat_date)
-        or pd.isna(coupon_period_days)
-        or coupon_period_days <= 0
-    ):
-        return []
+    if secid:
+        try:
+            buy_d = _parse_date(buy_date)
+            end_d = _parse_date(end_date)
+            events = cs.coupons_between(secid, buy_d, end_d, session)
+            if events:
+                return events, cs.SOURCE_EXACT
+        except Exception as e:
+            logger.warning(
+                "bondization недоступен для %s, использую фолбэк: %s", secid, e
+            )
 
-    buy_ts = pd.Timestamp(buy_date)
-    end_ts = pd.Timestamp(end_date)
-    dates = []
-    d = pd.Timestamp(mat_date)
-    # Отсчитываем назад от даты погашения пока не выйдем за дату покупки.
-    while True:
-        d = d - pd.Timedelta(days=float(coupon_period_days))
-        if d <= buy_ts:
-            break
-        if d <= end_ts:
-            dates.append(d)
-    return sorted(dates)
+    # --- фолбэк: NEXTCOUPON + COUPONPERIOD -----------------------------
+    next_coupon = _parse_date(bond.get('NEXTCOUPON'))
+    period_days = bond.get('COUPONPERIOD')
+    try:
+        period_days = int(period_days) if period_days is not None else 0
+    except (TypeError, ValueError):
+        period_days = 0
+
+    coupon_value = bond.get('COUPONVALUE')
+    try:
+        coupon_value = float(coupon_value) if coupon_value is not None else 0.0
+    except (TypeError, ValueError):
+        coupon_value = 0.0
+
+    face = bond.get('FACEVALUE')
+    try:
+        face = float(face) if face is not None else 1000.0
+    except (TypeError, ValueError):
+        face = 1000.0
+
+    events = cs.fallback(
+        next_coupon, period_days, coupon_value, face, buy_date, end_date
+    )
+    return events, cs.SOURCE_APPROX
+
+
+def _parse_date(value) -> date | None:
+    """Парсит дату в формате ГГГГ-ММ-ДД (берёт первые 10 символов)."""
+    try:
+        return datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
 
 
 def _calculate_reinvestment(
@@ -380,13 +432,14 @@ def _calculate_reinvestment(
     current_price_pct: float,
     buy_date,
     end_date,
-    mat_date,
-    coupon_period_days,
+    bond: dict,
     is_ofz: bool,
     duration_days: float,
     rate_change_pct: float,
     sale_mode: bool,
     status_label: str,
+    secid: str | None = None,
+    session=None,
 ) -> dict:
     """
     Расчёт доходности с реинвестированием промежуточных купонов.
@@ -395,6 +448,10 @@ def _calculate_reinvestment(
     дополнительных облигаций той же серии по цене ``current_price_pct``,
     что увеличивает номинал портфеля к концу периода.
 
+    Модельénement-driven: доход между купонными датами не начисляется
+    (купон выплачивается только в дату выплаты), в дату купона поступает
+    полная сумма и реинвестируется.
+
     Налог считается на общую сумму начисленных купонов и на прибыль с тела
     (финальная стоимость портфеля за вычетом первоначальных вложений и
     сумм, вложенных в тело через реинвестирование).
@@ -402,32 +459,41 @@ def _calculate_reinvestment(
     Args:
         facevalue: Номинал одной облигации.
         purchase_price_rub: Цена покупки исходной облигации.
-        coupon_pct: Ставка купона в %.
+        coupon_pct: Ставка купона в % (резерв, если точная сумма неизвестна).
         current_price_pct: Цена в % от номинала (цена докупки).
         buy_date: Дата покупки.
         end_date: Конец периода владения.
-        mat_date: Дата погашения (для восстановления дат купонов).
-        coupon_period_days: Купонный период в днях.
+        bond: Строка данных облигации (для фолбэка: MATDATE, NEXTCOUPON,
+            COUPONPERIOD, COUPONVALUE, FACEVALUE).
         is_ofz: Является ли бумага ОФЗ.
         duration_days: Дюрация в днях (для режима продажи).
         rate_change_pct: Изменение ставки в п.п. (для режима продажи).
         sale_mode: True — продажа, False — погашение.
         status_label: Подпись статуса для вывода.
+        secid: Тикер облигации (для загрузки точного графика купонов).
+        session: Сессия requests для запроса к Мосбирже.
 
     Returns:
         Словарь с результатами расчёта.
     """
-    coupon_dates = _coupon_dates_in_period(
-        mat_date, coupon_period_days, buy_date, end_date
+    events, source = _coupon_events_in_period(
+        secid, bond, buy_date, end_date, session
     )
 
-    buy_ts = pd.Timestamp(buy_date)
-    end_ts = pd.Timestamp(end_date)
+    # Приводим к date: из API может прийти pd.Timestamp.
+    buy_date = _parse_date(buy_date)
+    end_date = _parse_date(end_date)
 
-    # Точки деления периода: покупка, купонные даты внутри периода, конец.
-    points = [buy_ts] + sorted(
-        [d for d in coupon_dates if buy_ts < d <= end_ts]
-    ) + [end_ts]
+    # Купонные события внутри периода, отсортированные по дате.
+    buy_d = _parse_date(buy_date)
+    end_d = _parse_date(end_date)
+    coupon_events = sorted(
+        [e for e in events if buy_d < _parse_date(e.pay) <= end_d],
+        key=lambda c: _parse_date(c.pay),
+    )
+
+    # Точки пересчёта: покупка + даты купонов + конец периода.
+    points = [buy_d] + [_parse_date(e.pay) for e in coupon_events] + [end_d]
 
     nominal_held = float(facevalue)  # рублей номинала в портфеле
     total_coupons = 0.0
@@ -435,23 +501,36 @@ def _calculate_reinvestment(
     price_per_nominal = current_price_pct / 100.0
 
     for i in range(len(points) - 1):
-        start = points[i]
-        end = points[i + 1]
-        days = (end - start).days
+        start_pt = points[i]
+        end_pt = points[i + 1]
+        days = (end_pt - start_pt).days
         if days <= 0:
             continue
 
-        # Купонный доход за отрезок на текущий номинал портфеля.
-        coupon_rub = nominal_held * (coupon_pct / 100.0) * (days / DAYS_PER_YEAR)
-        total_coupons += coupon_rub
+        # Если конец отрезка — дата купона (не конец периода), начисляем купон.
+        is_coupon_date = any(e.pay == end_pt for e in coupon_events)
+        is_final_point = end_pt == end_date
 
-        # Реинвестируем, если конец отрезка — дата купона и не конец периода.
-        is_coupon_date = end in coupon_dates
-        is_final_point = end == end_ts
-        if is_coupon_date and not is_final_point and price_per_nominal > 0:
-            reinvested_total += coupon_rub
-            additional_nominal = coupon_rub / price_per_nominal
-            nominal_held += additional_nominal
+        if is_coupon_date and not is_final_point:
+            event = next(e for e in coupon_events if e.pay == end_pt)
+            units = nominal_held / facevalue if facevalue else 0.0
+
+            if event.known and event.currency == 'RUB':
+                # Точная сумма из графика /bondization.
+                coupon_rub = event.amount * units
+            else:
+                # Флоатер или не-RUB валюта: считаем по ставке за период.
+                coupon_rub = nominal_held * (coupon_pct / 100.0) * (
+                    days / DAYS_PER_YEAR
+                )
+
+            total_coupons += coupon_rub
+
+            # Реинвестируем в дополнительные облигации той же серии.
+            if price_per_nominal > 0:
+                reinvested_total += coupon_rub
+                additional_nominal = coupon_rub / price_per_nominal
+                nominal_held += additional_nominal
 
     # Финальная стоимость всего портфеля (исходные + докупленные облигации).
     if sale_mode:
@@ -465,12 +544,12 @@ def _calculate_reinvestment(
     # Прибыль с тела: рост стоимости портфеля за вычетом первоначальных
     # вложений и средств, вложенных в тело через реинвестирование.
     body_profit = final_value - purchase_price_rub - reinvested_total
-    effective_days = (end_ts - buy_ts).days
+    effective_days = (end_date - buy_date).days
 
     total_tax = calculate_tax(is_ofz, total_coupons, body_profit)
     net_profit = (total_coupons - total_tax) + body_profit
 
-    extra = {}
+    extra = {'coupon_source': source}
     if sale_mode:
         extra['price_change_pct'] = calculate_price_change(
             duration_days, rate_change_pct

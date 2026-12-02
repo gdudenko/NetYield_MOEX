@@ -9,8 +9,10 @@
 from typing import cast
 
 import pandas as pd
+import requests
 
 import app_config as config
+from analysis import coupon_schedule as cs
 from analysis.classification import (
     apply_coupon_classification,
     get_coupon_label,
@@ -67,12 +69,14 @@ def _calculate_bond(
     rate_change: float,
     floater_rate: float,
     reinvest_coupons: bool,
+    session: requests.Session | None = None,
 ) -> dict | None:
     """Считает доходность по одной бумаге.
 
     Args:
         bond: Строка DataFrame, уже переведённая в словарь (to_dict).
         buy_date: Дата покупки, нужна для расчёта дней до погашения.
+        session: Сессия requests для загрузки графика купонов.
 
     Returns:
         Словарь с полями результата по схеме result_schema
@@ -143,7 +147,6 @@ def _calculate_bond(
     # --- Расчёт с реинвестированием купонов (если включён) ------------
     calc_reinv = None
     if reinvest_coupons:
-        coupon_period_days = bond.get('COUPONPERIOD')
         if matures:
             calc_reinv = calculate_maturity_scenario(
                 facevalue=facevalue,
@@ -153,9 +156,11 @@ def _calculate_bond(
                 is_ofz=is_ofz,
                 reinvest_coupons=True,
                 current_price_pct=current_price,
-                coupon_period_days=coupon_period_days,
                 buy_date=buy_date,
                 mat_date=mat_date,
+                secid=secid,
+                session=session,
+                bond=bond,
             )
         else:
             calc_reinv = calculate_sale_scenario(
@@ -168,14 +173,21 @@ def _calculate_bond(
                 duration_days=duration_days,
                 rate_change_pct=rate_change,
                 reinvest_coupons=True,
-                coupon_period_days=coupon_period_days,
                 buy_date=buy_date,
                 mat_date=mat_date,
+                secid=secid,
+                session=session,
+                bond=bond,
             )
 
     # Базовые колонки
     status = calc_base['status']
     effective_days = calc_base['effective_days']
+
+    # Источник данных по купонам для расчёта с реинвестированием.
+    coupon_source = ''
+    if reinvest_coupons and calc_reinv is not None:
+        coupon_source = calc_reinv.get('coupon_source', '')
 
     row = {
         'Тикер': secid,
@@ -205,6 +217,8 @@ def _calculate_bond(
         row['Чист. доход с реинв. (₽)'] = calc_base['net_profit_rub']
         row['Доход. за период с реинв. (%)'] = calc_base['horizon_return_pct']
         row['Годовая доход. с реинв. (%)'] = calc_base['annualized_return']
+
+    row['Источник купонов'] = coupon_source
 
     return row
 
@@ -270,6 +284,9 @@ def run_analysis(
     results = []
     errors_count = 0
 
+    # Одна сессия на весь прогон — кэш соединений и переиспользование TCP.
+    session = requests.Session()
+
     for _, row in df.iterrows():
         # Строку сразу переводим в словарь: дальше идут точечные обращения
         # к полям, а не повторный поиск по Series.
@@ -289,6 +306,7 @@ def run_analysis(
                 rate_change,
                 floater_rate,
                 reinvest_coupons,
+                session=session,
             )
             if raw is None:
                 continue
@@ -308,6 +326,8 @@ def run_analysis(
                 },
             )
             continue
+
+    session.close()
 
     if errors_count > 0:
         logger.warning(f"Ошибок при расчёте: {errors_count}")
