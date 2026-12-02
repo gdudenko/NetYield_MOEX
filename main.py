@@ -2,6 +2,8 @@
 NetYield MOEX — калькулятор доходности облигаций.
 """
 
+import sys
+
 import app_config as config
 from analysis.pipeline import AnalysisError, run_analysis
 from logger import get_logger
@@ -11,9 +13,19 @@ from ui.console import get_user_scenario, print_results
 logger = get_logger(__name__)
 
 
-def main() -> None:
+def _print_version_and_exit() -> None:
+    """Выводит версию и завершает работу (флаг --version / -v)."""
+    print(f"NetYield MOEX v{config.VERSION}")
+    sys.exit(0)
+
+
+def main(argv: list[str] | None = None) -> None:
     """Точка входа консольного режима."""
-    logger.info("🚀 Запуск NetYield MOEX")
+    argv = sys.argv[1:] if argv is None else argv
+    if any(arg in ('--version', '-v') for arg in argv):
+        _print_version_and_exit()
+
+    logger.info("🚀 Запуск NetYield MOEX v%s", config.VERSION)
 
     current_cbr_rate = get_cbr_key_rate(
         fallback_rate=config.FLOATING_COUPON_RATE
@@ -21,6 +33,7 @@ def main() -> None:
 
     print("\n" + "=" * 40)
     print(f"🏦 Ключевая ставка ЦБ РФ сегодня: {current_cbr_rate}%")
+    print(f"🚀 NetYield MOEX v{config.VERSION}")
     print("=" * 40)
 
     buy_date, sell_date, scenario_key = get_user_scenario()

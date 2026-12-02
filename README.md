@@ -457,8 +457,24 @@ git push origin v1.0.0
 
 ### Нумерация версий
 
-Придерживаемся семантического версионирования: `vМАЖОР.МИНОР.ПАТЧ`
-(например, `v1.2.0`).
+Версия живёт в одном месте — `VERSION` в [`app_config.py`](app_config.py).
+Консоль (`main.py --version`), заголовок окна GUI и сборка берут её оттуда.
+
+При выпуске релиза:
+
+1. Поднять `VERSION` в `app_config.py` (семантическое версионирование
+   `МАЖОР.МИНОР.ПАТЧ`, например `1.2.0`).
+2. Закоммитить и запушить.
+3. Поставить тег того же значения и запушить — тег запускает GitHub Actions
+   (сборка exe + публикация архива в Releases):
+
+   ```bash
+   git tag v$(python -c "import app_config; print(app_config.VERSION)")
+   git push origin v$(python -c "import app_config; print(app_config.VERSION)")
+   ```
+
+Тег должен совпадать с `VERSION` в коде — иначе в Release окажется exe с
+чужой версией в заголовке и `--version`.
 
 ---
 

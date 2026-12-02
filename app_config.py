@@ -4,6 +4,14 @@
 import os
 import sys
 
+# Версия приложения. Единственный источник правды о версии.
+# При выпуске релиза: поднять здесь, закоммитить и поставить тег
+#   git tag v$(python -c "import app_config; print(app_config.VERSION)")
+#   git push origin v<версия>
+# Тег запускает GitHub Actions (сборка exe + публикация в Releases).
+# Формат: '<мажор>.<минор>.<патч>' — семантическое версионирование.
+VERSION = '1.2.0'
+
 # Базовая папка: рядом с exe в собранном виде, рядом с config.py в режиме разработки
 if getattr(sys, 'frozen', False):
     BASE_DIR = os.path.dirname(sys.executable)

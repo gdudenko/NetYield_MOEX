@@ -58,7 +58,7 @@ class NetYieldApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("🏦 NetYield MOEX — Калькулятор доходности облигаций")
+        self.title(f"🏦 NetYield MOEX v{config.VERSION} — Калькулятор доходности облигаций")
         self._set_app_icon()
         self.geometry("1400x900")
         self.minsize(1200, 700)
