@@ -66,6 +66,7 @@ def _calculate_bond(
     holding_days: int,
     rate_change: float,
     floater_rate: float,
+    reinvest_coupons: bool,
 ) -> dict | None:
     """Считает доходность по одной бумаге.
 
@@ -108,20 +109,25 @@ def _calculate_bond(
 
     purchase_price_rub = facevalue * current_price / 100
 
-    if _matures_within_period(bond, buy_ts, sell_ts):
+    matures = _matures_within_period(bond, buy_ts, sell_ts)
+
+    # --- Базовый расчёт (без реинвестирования) -----------------------
+    if matures:
         actual_holding_days = (mat_date.date() - buy_date).days
         if actual_holding_days <= 0:
             return None
 
-        calc = calculate_maturity_scenario(
+        calc_base = calculate_maturity_scenario(
             facevalue=facevalue,
             purchase_price_rub=purchase_price_rub,
             coupon_pct=coupon_pct,
             actual_holding_days=actual_holding_days,
             is_ofz=is_ofz,
         )
+        status_base = 'Погашение'
+        effective_days_base = actual_holding_days
     else:
-        calc = calculate_sale_scenario(
+        calc_base = calculate_sale_scenario(
             facevalue=facevalue,
             purchase_price_rub=purchase_price_rub,
             current_price_pct=current_price,
@@ -131,8 +137,47 @@ def _calculate_bond(
             duration_days=duration_days,
             rate_change_pct=rate_change,
         )
+        status_base = 'Продажа'
+        effective_days_base = holding_days
 
-    return {
+    # --- Расчёт с реинвестированием купонов (если включён) ------------
+    calc_reinv = None
+    if reinvest_coupons:
+        coupon_period_days = bond.get('COUPONPERIOD')
+        if matures:
+            calc_reinv = calculate_maturity_scenario(
+                facevalue=facevalue,
+                purchase_price_rub=purchase_price_rub,
+                coupon_pct=coupon_pct,
+                actual_holding_days=actual_holding_days,
+                is_ofz=is_ofz,
+                reinvest_coupons=True,
+                current_price_pct=current_price,
+                coupon_period_days=coupon_period_days,
+                buy_date=buy_date,
+                mat_date=mat_date,
+            )
+        else:
+            calc_reinv = calculate_sale_scenario(
+                facevalue=facevalue,
+                purchase_price_rub=purchase_price_rub,
+                current_price_pct=current_price,
+                coupon_pct=coupon_pct,
+                holding_days=holding_days,
+                is_ofz=is_ofz,
+                duration_days=duration_days,
+                rate_change_pct=rate_change,
+                reinvest_coupons=True,
+                coupon_period_days=coupon_period_days,
+                buy_date=buy_date,
+                mat_date=mat_date,
+            )
+
+    # Базовые колонки
+    status = calc_base['status']
+    effective_days = calc_base['effective_days']
+
+    row = {
         'Тикер': secid,
         'Тип': 'ОФЗ' if is_ofz else 'Корпорат',
         'Эмитент': bond['SHORTNAME'],
@@ -141,14 +186,27 @@ def _calculate_bond(
         'Купон (%)': coupon_pct,
         'Погашение': _format_date(mat_date),
         'Оферта': _format_date(bond['OFFERDATE']),
-        'Статус': calc['status'],
-        'Дней': calc['effective_days'],
+        'Статус': status,
+        'Дней': effective_days,
         'Сделок': bond['NUMTRADES'],
         'Оборот (тыс)': bond['VALUE'] / 1000,
-        'Чист. доход (₽)': calc['net_profit_rub'],
-        'Доход. за период (%)': calc['horizon_return_pct'],
-        'Годовая доход. (%)': calc['annualized_return'],
+        'Чист. доход (₽)': calc_base['net_profit_rub'],
+        'Доход. за период (%)': calc_base['horizon_return_pct'],
+        'Годовая доход. (%)': calc_base['annualized_return'],
     }
+
+    # Колонки с реинвестированием: если выключено — дублируют базовые
+    # (реинвестирования нет, результат идентичен); если включено — из calc_reinv.
+    if reinvest_coupons and calc_reinv is not None:
+        row['Чист. доход с реинв. (₽)'] = calc_reinv['net_profit_rub']
+        row['Доход. за период с реинв. (%)'] = calc_reinv['horizon_return_pct']
+        row['Годовая доход. с реинв. (%)'] = calc_reinv['annualized_return']
+    else:
+        row['Чист. доход с реинв. (₽)'] = calc_base['net_profit_rub']
+        row['Доход. за период с реинв. (%)'] = calc_base['horizon_return_pct']
+        row['Годовая доход. с реинв. (%)'] = calc_base['annualized_return']
+
+    return row
 
 
 def _load_bonds(buy_date, sell_date) -> pd.DataFrame:
@@ -175,7 +233,8 @@ def _load_bonds(buy_date, sell_date) -> pd.DataFrame:
 
 
 def run_analysis(
-    buy_date, sell_date, scenario_key: str, floater_rate: float
+    buy_date, sell_date, scenario_key: str, floater_rate: float,
+    reinvest_coupons: bool = False,
 ) -> pd.DataFrame:
     """Выполняет полный цикл анализа.
 
@@ -184,6 +243,7 @@ def run_analysis(
         sell_date: Дата продажи.
         scenario_key: Ключ сценария из config.RATE_SCENARIOS.
         floater_rate: Текущая ключевая ставка ЦБ (для флоатеров).
+        reinvest_coupons: Реинвестировать купоны в дополнительные облигации.
 
     Returns:
         DataFrame по схеме analysis.result_schema.
@@ -228,6 +288,7 @@ def run_analysis(
                 holding_days,
                 rate_change,
                 floater_rate,
+                reinvest_coupons,
             )
             if raw is None:
                 continue

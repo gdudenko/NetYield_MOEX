@@ -72,6 +72,7 @@ class NetYieldApp(ctk.CTk):
 
         # Переменные сценария
         self.scenario_var = ctk.StringVar(value="2")
+        self.reinvest_var = ctk.BooleanVar(value=config.REINVEST_COUPONS)
 
         # Настройка grid:
         # row 0 — шапка (фиксированная)
@@ -206,6 +207,19 @@ class NetYieldApp(ctk.CTk):
                 text_color=scenario['text_color'],
                 font=ctk.CTkFont(size=12, weight="bold"),
             ).grid(row=i, column=0, padx=5, pady=3, sticky="w")
+
+        # Переключатель реинвестирования купонов — под радиокнопками сценария
+        self.reinvest_switch = ctk.CTkSwitch(
+            panel,
+            text="🔄 Реинвестировать купоны",
+            variable=self.reinvest_var,
+            onvalue=True,
+            offvalue=False,
+            font=ctk.CTkFont(size=12),
+        )
+        self.reinvest_switch.grid(
+            row=3, column=2, padx=15, pady=(0, 10), sticky="w"
+        )
 
         # Кнопка "Рассчитать"
         self.calc_button = ctk.CTkButton(
@@ -446,7 +460,8 @@ class NetYieldApp(ctk.CTk):
 
         def calculate():
             df = run_analysis(
-                buy_date, sell_date, scenario_key, self.cbr_rate
+                buy_date, sell_date, scenario_key, self.cbr_rate,
+                reinvest_coupons=self.reinvest_var.get(),
             )
             return lambda: self._show_results(df, scenario_key)
 

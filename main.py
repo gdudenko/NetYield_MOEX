@@ -27,7 +27,8 @@ def main() -> None:
 
     try:
         res_df = run_analysis(
-            buy_date, sell_date, scenario_key, current_cbr_rate
+            buy_date, sell_date, scenario_key, current_cbr_rate,
+            reinvest_coupons=config.REINVEST_COUPONS,
         )
     except AnalysisError as e:
         logger.error(f"Анализ не выполнен: {e}")
