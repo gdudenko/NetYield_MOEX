@@ -44,7 +44,8 @@ def request_with_logging(
         Response с успешным статусом или None, если запрос не удался.
     """
     try:
-        response = requests.request(method, url, **kwargs)
+        logger.warning(f"{context}: SSL-проверка отключена (verify=False) для {url}")
+        response = requests.request(method, url, verify=False, **kwargs)
         response.raise_for_status()
         logger.debug(f"{context}: статус ответа {response.status_code}")
         return response

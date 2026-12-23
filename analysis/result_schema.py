@@ -20,6 +20,8 @@ class ResultColumn:
         decimals: Знаков после запятой. None — значение не округлять.
         is_integer: Значение приводится к int (кол-во сделок, дней).
         numeric: Столбец сортируется как число, а не как строка.
+        header: Заголовок в GUI (может содержать \n для переноса).
+            None — используется key.
     """
 
     key: str
@@ -27,28 +29,29 @@ class ResultColumn:
     decimals: int | None = None
     is_integer: bool = False
     numeric: bool = False
+    header: str | None = None
 
 
 RESULT_COLUMNS: tuple[ResultColumn, ...] = (
-    ResultColumn('Тикер', 120),
-    ResultColumn('Тип', 80),
-    ResultColumn('Эмитент', 150),
-    ResultColumn('Тип купона', 120),
-    ResultColumn('Цена (%)', 90, decimals=2, numeric=True),
-    ResultColumn('Купон (%)', 90, decimals=2, numeric=True),
-    ResultColumn('Погашение', 100),
-    ResultColumn('Оферта', 100),
-    ResultColumn('Статус', 100),
+    ResultColumn('Тикер', 100),
+    ResultColumn('Тип', 70),
+    ResultColumn('Эмитент', 130),
+    ResultColumn('Тип купона', 100),
+    ResultColumn('Цена (%)', 95, decimals=2, numeric=True),
+    ResultColumn('Купон (%)', 95, decimals=2, numeric=True),
+    ResultColumn('Погашение', 105),
+    ResultColumn('Оферта', 90),
+    ResultColumn('Статус', 85),
     ResultColumn('Дней', 60, is_integer=True, numeric=True),
-    ResultColumn('Сделок', 70, is_integer=True, numeric=True),
-    ResultColumn('Оборот (тыс)', 100, decimals=1, numeric=True),
-    ResultColumn('Чист. доход (₽)', 120, decimals=2, numeric=True),
-    ResultColumn('Доход. за период (%)', 150, decimals=2, numeric=True),
-    ResultColumn('Годовая доход. (%)', 150, decimals=2, numeric=True),
-    ResultColumn('Чист. доход с реинв. (₽)', 130, decimals=2, numeric=True),
-    ResultColumn('Доход. за период с реинв. (%)', 160, decimals=2, numeric=True),
-    ResultColumn('Годовая доход. с реинв. (%)', 160, decimals=2, numeric=True),
-    ResultColumn('Источник купонов', 100),
+    ResultColumn('Сделок', 75, is_integer=True, numeric=True),
+    ResultColumn('Оборот (тыс)', 125, decimals=1, numeric=True),
+    ResultColumn('Чист. доход (₽)', 140, decimals=2, numeric=True),
+    ResultColumn('Доход. за период (%)', 180, decimals=2, numeric=True),
+    ResultColumn('Доход. за период с реинв. (%)', 260, decimals=2, numeric=True),
+    ResultColumn('Годовая доход. (%)', 165, decimals=2, numeric=True),
+    ResultColumn('Годовая доход. с реинв. (%)', 245, decimals=2, numeric=True),
+    ResultColumn('Чист. доход с реинв. (₽)', 210, decimals=2, numeric=True),
+    ResultColumn('Источник купонов', 150),
 )
 
 COLUMN_KEYS: tuple[str, ...] = tuple(col.key for col in RESULT_COLUMNS)

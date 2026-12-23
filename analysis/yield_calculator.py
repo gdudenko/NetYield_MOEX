@@ -346,8 +346,11 @@ def process_coupon(
         return max(MIN_COUPON_PCT, base + rate_change)
 
     # Фиксированный, переменный или неизвестный: берём купон из API.
-    # Слишком маленький купон — сигнал пропустить бумагу.
+    # Если биржа не отдала COUPONPERCENT (NaN/0), но COUPON_ESTIMATE
+    # восстановлен из COUPONVALUE — используем его.
     if coupon_pct < MIN_COUPON_PCT:
+        if pd.notna(coupon_estimate) and coupon_estimate >= MIN_COUPON_PCT:
+            return coupon_estimate
         return None
 
     return coupon_pct

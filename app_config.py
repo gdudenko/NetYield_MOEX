@@ -10,7 +10,7 @@ import sys
 #   git push origin v<версия>
 # Тег запускает GitHub Actions (сборка exe + публикация в Releases).
 # Формат: '<мажор>.<минор>.<патч>' — семантическое версионирование.
-VERSION = '1.2.0'
+VERSION = '1.2.1'
 
 # Базовая папка: рядом с exe в собранном виде, рядом с config.py в режиме разработки
 if getattr(sys, 'frozen', False):

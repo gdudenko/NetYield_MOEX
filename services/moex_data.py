@@ -162,7 +162,8 @@ def prepare_data(df: pd.DataFrame) -> pd.DataFrame:
     if dropped > 0:
         logger.debug(f"Отсеяно бумаг без цены: {dropped}")
 
-    for column in ('NUMTRADES', 'VALUE'):
+    for column in ('NUMTRADES', 'VALUE', 'FACEVALUE', 'COUPONPERCENT',
+                  'COUPONVALUE', 'COUPONPERIOD'):
         df[column] = pd.to_numeric(df[column], errors='coerce').fillna(0)
 
     # Купон флоатера, посчитанный эмитентом по ставке: сумма выплаты за

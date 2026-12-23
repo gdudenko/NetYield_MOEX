@@ -60,8 +60,8 @@ class NetYieldApp(ctk.CTk):
 
         self.title(f"🏦 NetYield MOEX v{config.VERSION} — Калькулятор доходности облигаций")
         self._set_app_icon()
-        self.geometry("1400x900")
-        self.minsize(1200, 700)
+        self.geometry("1800x900")
+        self.minsize(1400, 700)
 
         # Состояние приложения
         self.cbr_rate = config.FLOATING_COUPON_RATE
@@ -353,10 +353,13 @@ class NetYieldApp(ctk.CTk):
         for key, col in self.column_defs.items():
             self.tree.heading(
                 key,
-                text=key,
+                text=col.header or col.key,
                 command=lambda c=key: self._sort_by_column(c),
             )
-            self.tree.column(key, width=col.width, anchor="w")
+            self.tree.column(
+                key, width=col.width, minwidth=col.width,
+                anchor="w", stretch=False,
+            )
 
         vsb = ttk.Scrollbar(
             tree_container, orient="vertical", command=self.tree.yview
@@ -406,13 +409,15 @@ class NetYieldApp(ctk.CTk):
                     self.after(0, action)
             except AnalysisError as e:
                 # Ошибка данных: показываем текст как есть, без трейсбека
-                logger.warning(f"Анализ не выполнен: {e}")
-                self.after(0, lambda: on_error(str(e)))
+                msg = str(e)
+                logger.warning(f"Анализ не выполнен: {msg}")
+                self.after(0, lambda: on_error(msg))
             except Exception as e:
+                msg = str(e)
                 logger.error(
-                    f"Ошибка в фоновом потоке: {e}\n{traceback.format_exc()}"
+                    f"Ошибка в фоновом потоке: {msg}\n{traceback.format_exc()}"
                 )
-                self.after(0, lambda: on_error(str(e)))
+                self.after(0, lambda: on_error(msg))
 
         Thread(target=wrapper, daemon=True).start()
 
@@ -503,15 +508,19 @@ class NetYieldApp(ctk.CTk):
     # --------------------------------------------------------
     def _show_results(self, df, scenario_key: str):
         """Отображает результаты в таблице."""
-        self.df_results = df
-        self.df_filtered = df
+        try:
+            self.df_results = df
+            self.df_filtered = df
 
-        scenario = config.get_scenario(scenario_key)
-        self._apply_search()
-        self.status_label.configure(
-            text=f"✅ {scenario['emoji']} {scenario['name']} | "
-            f"Найдено облигаций: {len(df)}"
-        )
+            scenario = config.get_scenario(scenario_key)
+            self._apply_search()
+            self.status_label.configure(
+                text=f"✅ {scenario['emoji']} {scenario['name']} | "
+                f"Найдено облигаций: {len(df)}"
+            )
+        finally:
+            # Всегда восстанавливаем UI, даже если отображение упало
+            self._finish_calculation()
 
     def _fill_tree(self, df):
         """Полностью перерисовывает таблицу по DataFrame."""
@@ -558,7 +567,7 @@ class NetYieldApp(ctk.CTk):
 
         # Обновляем заголовки с индикатором сортировки
         for column in self.tree["columns"]:
-            title = column
+            title = self.column_defs[column].header or column
             if column == col:
                 title += " ▼" if self.sort_reverse else " ▲"
             self.tree.heading(column, text=title)
